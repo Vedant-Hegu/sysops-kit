@@ -1,65 +1,186 @@
-
 #!/usr/bin/env bash
 
-# SysOps Kit - Main Dashboard
+# ==========================================
+# SYSOPS KIT - INTERACTIVE TUI DASHBOARD
+# ==========================================
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+LOG_FILE="$PROJECT_DIR/logs/sysops.log"
+ALERT_FILE="$PROJECT_DIR/logs/alerts.log"
+
+mkdir -p "$PROJECT_DIR/logs"
+touch "$LOG_FILE" "$ALERT_FILE"
+
 source "$PROJECT_DIR/modules/logger.sh"
 
-while true; do
+# ------------------------------------------
+# SYSTEM METRICS
+# ------------------------------------------
+
+get_disk_usage() {
+    df -P / | awk 'NR==2 {gsub("%","",$5); print $5}'
+}
+
+get_memory_usage() {
+    free | awk '/Mem:/ {printf "%.0f", ($3/$2)*100}'
+}
+
+get_cpu_load() {
+    awk '{print $1}' /proc/loadavg
+}
+
+get_cpu_cores() {
+    nproc
+}
+
+# ------------------------------------------
+# RUN MODULE
+# ------------------------------------------
+
+run_module() {
+    local module="$1"
+
     clear
 
-    echo "=================================="
-    echo "           SYSOPS KIT"
-    echo "=================================="
-    echo "1. System Information"
-    echo "2. Process Monitor"
-    echo "3. View Logs"
-    echo "4. System Health"
-    echo "5. Run All Modules"
-    echo "6. Exit"
-    echo "=================================="
+    if [[ -f "$PROJECT_DIR/modules/$module" ]]; then
+        bash "$PROJECT_DIR/modules/$module"
+    else
+        whiptail --title "MODULE ERROR" \
+            --msgbox "Module not found:\n$module" 10 60
+    fi
 
-    read -rp "Select an option: " choice
+    echo
+    read -rp "Press Enter to return to dashboard..."
+}
 
-    case "$choice" in
+# ------------------------------------------
+# VIEW LOGS
+# ------------------------------------------
+
+view_logs() {
+    if [[ ! -s "$LOG_FILE" ]]; then
+        whiptail --title "SYSOPS LOGS" \
+            --msgbox "No system logs available yet." 10 55
+        return
+    fi
+
+    whiptail --title "SYSOPS KIT - SYSTEM LOGS" \
+        --textbox "$LOG_FILE" 22 78
+}
+
+# ------------------------------------------
+# VIEW ALERTS
+# ------------------------------------------
+
+view_alerts() {
+    if [[ ! -s "$ALERT_FILE" ]]; then
+        whiptail --title "ALERT HISTORY" \
+            --msgbox "No alerts recorded." 10 55
+        return
+    fi
+
+    whiptail --title "SYSOPS KIT - ALERT HISTORY" \
+        --textbox "$ALERT_FILE" 22 78
+}
+
+# ------------------------------------------
+# RUN ALL MODULES
+# ------------------------------------------
+
+run_all_modules() {
+    run_module "system_info.sh"
+    run_module "process_monitor.sh"
+    run_module "health_monitor.sh"
+}
+
+# ------------------------------------------
+# MAIN DASHBOARD
+# ------------------------------------------
+
+log_info "SysOps Kit dashboard started"
+
+while true; do
+
+    DISK_USAGE="$(get_disk_usage)"
+    MEMORY_USAGE="$(get_memory_usage)"
+    CPU_LOAD="$(get_cpu_load)"
+    CPU_CORES="$(get_cpu_cores)"
+
+    STATUS="SYSTEM OVERVIEW
+
+    Disk Usage       : ${DISK_USAGE}%
+    Memory Usage     : ${MEMORY_USAGE}%
+    CPU Load         : ${CPU_LOAD}
+    CPU Cores        : ${CPU_CORES}
+
+    PROJECT          : SYSOPS KIT
+    MONITORING       : ACTIVE
+
+    Select an operation below."
+
+    CHOICE=$(
+        whiptail \
+            --title "SYSOPS KIT | SYSTEM DASHBOARD" \
+            --menu "$STATUS" \
+            22 78 9 \
+            "1" "System Information" \
+            "2" "Process Monitor" \
+            "3" "System Health Monitor" \
+            "4" "View System Logs" \
+            "5" "View Alert History" \
+            "6" "Run All Modules" \
+            "7" "Exit" \
+            3>&1 1>&2 2>&3
+    )
+
+    EXIT_STATUS=$?
+
+    if [[ $EXIT_STATUS -ne 0 ]]; then
+        break
+    fi
+
+    case "$CHOICE" in
+
         1)
-            bash "$PROJECT_DIR/modules/system_info.sh"
+            run_module "system_info.sh"
             ;;
 
         2)
-            bash "$PROJECT_DIR/modules/process_monitor.sh"
+            run_module "process_monitor.sh"
             ;;
 
         3)
-            echo "===== SYSOPS LOGS ====="
-            tail -n 20 "$PROJECT_DIR/logs/sysops.log"
+            run_module "health_monitor.sh"
             ;;
 
         4)
-            bash "$PROJECT_DIR/modules/health_monitor.sh"
+            view_logs
             ;;
 
         5)
-            bash "$PROJECT_DIR/modules/system_info.sh"
-            echo ""
-            bash "$PROJECT_DIR/modules/process_monitor.sh"
-            echo ""
-            bash "$PROJECT_DIR/modules/health_monitor.sh"
+            view_alerts
             ;;
 
         6)
-            log_info "SysOps Kit exited"
-            echo "Goodbye!"
-            exit 0
+            run_all_modules
             ;;
 
-        *)
-            echo "Invalid option. Please try again."
+        7)
+            break
             ;;
+
     esac
 
-    echo ""
-    read -rp "Press Enter to return to the menu..."
 done
+
+log_info "SysOps Kit dashboard exited"
+
+clear
+
+whiptail --title "SYSOPS KIT" \
+    --msgbox "Thank you for using SysOps Kit!\n\nSystem monitoring session ended." \
+    10 60
+
+clear
+exit 0
