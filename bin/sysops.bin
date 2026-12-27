@@ -1,7 +1,8 @@
+
 #!/usr/bin/env bash
 
 # ==========================================
-# SYSOPS KIT - INTERACTIVE TUI DASHBOARD
+# SYSOPS KIT - CYBER TUI DASHBOARD
 # ==========================================
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,6 +14,32 @@ mkdir -p "$PROJECT_DIR/logs"
 touch "$LOG_FILE" "$ALERT_FILE"
 
 source "$PROJECT_DIR/modules/logger.sh"
+
+# ------------------------------------------
+# NEWT COLOUR THEME
+# ------------------------------------------
+
+export NEWT_COLORS='
+root=white,blue
+window=white,black
+border=cyan,black
+title=brightcyan,black
+textbox=white,black
+button=black,brightcyan
+actbutton=black,cyan
+compactbutton=black,brightcyan
+entry=white,blue
+disentry=gray,black
+label=brightcyan,black
+listbox=white,black
+actlistbox=black,brightcyan
+sellistbox=white,blue
+actsellistbox=black,cyan
+checkbox=white,black
+actcheckbox=black,cyan
+helpline=brightcyan,black
+roottext=brightcyan,blue
+'
 
 # ------------------------------------------
 # SYSTEM METRICS
@@ -34,8 +61,21 @@ get_cpu_cores() {
     nproc
 }
 
+get_health_status() {
+    local disk="$1"
+    local memory="$2"
+
+    if (( disk >= 90 || memory >= 90 )); then
+        echo "CRITICAL"
+    elif (( disk >= 75 || memory >= 75 )); then
+        echo "WARNING"
+    else
+        echo "HEALTHY"
+    fi
+}
+
 # ------------------------------------------
-# RUN MODULE
+# MODULE EXECUTION
 # ------------------------------------------
 
 run_module() {
@@ -47,7 +87,7 @@ run_module() {
         bash "$PROJECT_DIR/modules/$module"
     else
         whiptail --title "MODULE ERROR" \
-            --msgbox "Module not found:\n$module" 10 60
+            --msgbox "Module not found: $module" 10 60
     fi
 
     echo
@@ -55,33 +95,20 @@ run_module() {
 }
 
 # ------------------------------------------
-# VIEW LOGS
+# LOG VIEWERS
 # ------------------------------------------
 
-view_logs() {
-    if [[ ! -s "$LOG_FILE" ]]; then
-        whiptail --title "SYSOPS LOGS" \
-            --msgbox "No system logs available yet." 10 55
+view_file() {
+    local file="$1"
+    local title="$2"
+
+    if [[ ! -s "$file" ]]; then
+        whiptail --title "$title" \
+            --msgbox "No records available yet." 10 55
         return
     fi
 
-    whiptail --title "SYSOPS KIT - SYSTEM LOGS" \
-        --textbox "$LOG_FILE" 22 78
-}
-
-# ------------------------------------------
-# VIEW ALERTS
-# ------------------------------------------
-
-view_alerts() {
-    if [[ ! -s "$ALERT_FILE" ]]; then
-        whiptail --title "ALERT HISTORY" \
-            --msgbox "No alerts recorded." 10 55
-        return
-    fi
-
-    whiptail --title "SYSOPS KIT - ALERT HISTORY" \
-        --textbox "$ALERT_FILE" 22 78
+    whiptail --title "$title" --textbox "$file" 22 78
 }
 
 # ------------------------------------------
@@ -107,30 +134,40 @@ while true; do
     CPU_LOAD="$(get_cpu_load)"
     CPU_CORES="$(get_cpu_cores)"
 
-    STATUS="SYSTEM OVERVIEW
+    HEALTH="$(get_health_status "$DISK_USAGE" "$MEMORY_USAGE")"
+
+    STATUS="SYSOPS KIT  |  SYSTEM MONITORING
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    SYSTEM METRICS
 
     Disk Usage       : ${DISK_USAGE}%
     Memory Usage     : ${MEMORY_USAGE}%
-    CPU Load         : ${CPU_LOAD}
+    CPU Load Average : ${CPU_LOAD}
     CPU Cores        : ${CPU_CORES}
 
-    PROJECT          : SYSOPS KIT
-    MONITORING       : ACTIVE
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-    Select an operation below."
+    SYSTEM STATUS    : ${HEALTH}
+
+    Monitoring       : ACTIVE
+
+    Select a module to continue."
 
     CHOICE=$(
         whiptail \
-            --title "SYSOPS KIT | SYSTEM DASHBOARD" \
+            --backtitle "SYSOPS KIT  |  LINUX SYSTEM ADMINISTRATION" \
+            --title "CYBER SYSTEM DASHBOARD" \
             --menu "$STATUS" \
-            22 78 9 \
+            24 82 9 \
             "1" "System Information" \
             "2" "Process Monitor" \
             "3" "System Health Monitor" \
             "4" "View System Logs" \
             "5" "View Alert History" \
             "6" "Run All Modules" \
-            "7" "Exit" \
+            "7" "Exit SysOps Kit" \
             3>&1 1>&2 2>&3
     )
 
@@ -155,11 +192,11 @@ while true; do
             ;;
 
         4)
-            view_logs
+            view_file "$LOG_FILE" "SYSOPS SYSTEM LOGS"
             ;;
 
         5)
-            view_alerts
+            view_file "$ALERT_FILE" "SYSOPS ALERT HISTORY"
             ;;
 
         6)
@@ -176,10 +213,8 @@ done
 
 log_info "SysOps Kit dashboard exited"
 
-clear
-
 whiptail --title "SYSOPS KIT" \
-    --msgbox "Thank you for using SysOps Kit!\n\nSystem monitoring session ended." \
+    --msgbox "Thank you for using SysOps Kit!\n\nMonitoring session ended." \
     10 60
 
 clear
