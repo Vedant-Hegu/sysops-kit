@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+
+# SysOps Kit - Main Dashboard
+
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+source "$PROJECT_DIR/modules/logger.sh"
+
+while true; do
+    clear
+
+    echo "================================"
+    echo "          SYSOPS KIT"
+    echo "================================"
+    echo "1. System Information"
+    echo "2. Process Monitor"
+    echo "3. View Logs"
+    echo "4. Run All Modules"
+    echo "5. Exit"
+    echo "================================"
+
+    read -rp "Select an option: " choice
+
+    case "$choice" in
+        1)
+            bash "$PROJECT_DIR/modules/system_info.sh"
+            ;;
+        2)
+            bash "$PROJECT_DIR/modules/process_monitor.sh"
+            ;;
+        3)
+            echo "===== SYSOPS LOGS ====="
+            tail -n 20 "$PROJECT_DIR/logs/sysops.log"
+            ;;
+        4)
+            bash "$PROJECT_DIR/modules/system_info.sh"
+            echo ""
+            bash "$PROJECT_DIR/modules/process_monitor.sh"
+            ;;
+        5)
+            log_info "SysOps Kit exited"
+            echo "Goodbye!"
+            exit 0
+            ;;
+        *)
+            echo "Invalid option. Please try again."
+            ;;
+    esac
+
+    echo ""
+    read -rp "Press Enter to return to the menu..."
+done
