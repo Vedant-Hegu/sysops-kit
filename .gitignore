@@ -1,0 +1,9 @@
+# Runtime logs
+logs/*.log
+
+# Temporary files
+*.tmp
+*.swp
+
+# Backup files
+*~
