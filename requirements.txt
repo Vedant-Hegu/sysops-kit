@@ -1,13 +1,2 @@
-linkify-it-py==2.2.3
-markdown-it-py==4.4.0
-mdit-py-plugins==0.8.0
-mdurl==0.1.2
-numpy==2.5.5
-platformdirs==4.16.0
-psutil==7.2.2
-Pygments==2.21.1
-rich==15.0.0
 textual==8.2.8
-textual-hires-canvas==0.14.0
-textual-plot==0.10.1
-typing_extensions==4.16.0
+psutil==7.2.2

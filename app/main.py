@@ -1,26 +1,21 @@
+"""SysOps Kit Textual dashboard entry point."""
 from textual.app import App
 from app.screens.dashboard import DashboardScreen
 
 
-class SysOpsApp(App):
-
+class SysOpsKitApp(App):
     TITLE = "SYSOPS KIT"
     SUB_TITLE = "SYSTEM OPERATIONS CENTER"
 
-    BINDINGS = [
-        ("q", "quit", "Quit"),
-        ("r", "refresh", "Refresh"),
-    ]
+    CSS = """
+    Screen { background: #000000; }
+    Header { background: #080808; color: #9fd3ff; }
+    Footer { background: #080808; }
+    """
 
-    def on_mount(self):
+    def on_mount(self) -> None:
         self.push_screen(DashboardScreen())
-
-    def action_refresh(self):
-        screen = self.screen
-
-        if hasattr(screen, "refresh_dashboard"):
-            screen.refresh_dashboard()
 
 
 if __name__ == "__main__":
-    SysOpsApp().run()
+    SysOpsKitApp().run()
