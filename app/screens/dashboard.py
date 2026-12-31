@@ -183,6 +183,26 @@ class DashboardScreen(Screen):
         self.process_data: list[dict[str, Any]] = []
         self.sort_mode = "cpu"
         self._refreshing = False
+        self._recovery_message = ""
+        self._recovery_until = 0.0
+
+    def _get_alert_status(self, active_alerts: list, recovered: list[str] | None = None) -> str:
+        if recovered:
+            self._recovery_message = (
+                "RECOVERED: " + ", ".join(recovered)
+            )
+            self._recovery_until = time.monotonic() + 5.0
+
+        if any(alert.severity == "critical" for alert in active_alerts):
+            return f"CRITICAL: {len(active_alerts)} active"
+
+        if any(alert.severity == "warning" for alert in active_alerts):
+            return f"WARNING: {len(active_alerts)} active"
+
+        if time.monotonic() < self._recovery_until:
+            return self._recovery_message
+
+        return "NORMAL"
 
     @staticmethod
     def format_bytes(value: int) -> str:
@@ -351,16 +371,27 @@ class DashboardScreen(Screen):
 
         try:
             data = await self.collector.sample()
-            self.monitoring.process_snapshot(data)
+            monitoring_result = self.monitoring.process_snapshot(data)
 
-            uptime = max(0, time.time() - psutil.boot_time())
             hostname = socket.gethostname()
+            uptime = max(0, time.time() - psutil.boot_time())
+
+            active_alerts = monitoring_result.active_alerts
+
+            recovered = [
+                event.resource.upper()
+                for event in monitoring_result.new_events
+                if event.severity == "resolved"
+            ]
+
+            alert_status = self._get_alert_status(active_alerts, recovered)
 
             # SYSTEM INFORMATION
             self.query_one("#system-info", Static).update(
                 f"{hostname}  |  "
                 f"{len(data.cpu_per_core)} CORES  |  "
-                f"UPTIME {uptime / 3600:.1f} H"
+                f"UPTIME {uptime / 3600:.1f} H  |  "
+                f"ALERTS: {alert_status}"
             )
 
             # CPU GRAPH
