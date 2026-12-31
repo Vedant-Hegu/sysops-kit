@@ -13,6 +13,7 @@ from textual.screen import Screen
 from textual.widgets import DataTable, Input, Static
 
 from app.core.metrics import MetricsCollector
+from app.core.monitoring import MonitoringService
 from app.widgets.graphs import CpuGraph, NetGraph
 
 
@@ -177,6 +178,7 @@ class DashboardScreen(Screen):
         super().__init__()
 
         self.collector = MetricsCollector(tick_interval=1.0)
+        self.monitoring = MonitoringService()
 
         self.process_data: list[dict[str, Any]] = []
         self.sort_mode = "cpu"
@@ -349,6 +351,7 @@ class DashboardScreen(Screen):
 
         try:
             data = await self.collector.sample()
+            self.monitoring.process_snapshot(data)
 
             uptime = max(0, time.time() - psutil.boot_time())
             hostname = socket.gethostname()

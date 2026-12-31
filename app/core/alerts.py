@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -49,27 +50,22 @@ class AlertEngine:
             tuple[str, str], float
         ] = {}
 
+    def _limits_for(self, resource: str) -> Optional[dict]:
+        """Resolve thresholds for generic and disk-specific resources."""
+
+        if resource in self.thresholds:
+            return self.thresholds[resource]
+
+        if resource.startswith("disk:"):
+            return self.thresholds["disk"]
+
+        return None
+
     def _notification_allowed(
-        self,
-        resource: str,
-        severity: str,
-        now: float,
+        self, resource: str, severity: str, now: float
     ) -> bool:
-        key = (resource, severity)
-        last = self._last_notification.get(key)
-
-        return (
-            last is None
-            or now - last >= self.COOLDOWN_SECONDS
-        )
-
-    def _record_notification(
-        self,
-        resource: str,
-        severity: str,
-        now: float,
-    ) -> None:
-        self._last_notification[(resource, severity)] = now
+        last = self._last_notification.get((resource, severity))
+        return last is None or now - last >= self.COOLDOWN_SECONDS
 
     def _emit(
         self,
@@ -79,20 +75,22 @@ class AlertEngine:
         now: float,
         active: bool = True,
     ) -> Alert:
+        if severity == "resolved":
+            message = f"{resource.upper()} usage returned to normal"
+        else:
+            message = (
+                f"{resource.upper()} usage is {value:.1f}% "
+                f"({severity.upper()})"
+            )
+
         alert = Alert(
             resource=resource,
             severity=severity,
             value=value,
-            message=(
-                f"{resource.upper()} usage is {value:.1f}% "
-                f"({severity.upper()})"
-                if severity != "resolved"
-                else f"{resource.upper()} usage returned to normal"
-            ),
+            message=message,
             timestamp=now,
             active=active,
         )
-
         self.alert_history.append(alert)
         return alert
 
@@ -103,9 +101,7 @@ class AlertEngine:
         value: float,
         now: float,
     ) -> list[Alert]:
-        """Update alert state and emit permitted notifications."""
-
-        events = []
+        events: list[Alert] = []
 
         if severity == "resolved":
             previous = self.active_alerts.pop(resource, None)
@@ -114,17 +110,13 @@ class AlertEngine:
                 previous.active = False
                 events.append(
                     self._emit(
-                        resource,
-                        "resolved",
-                        value,
-                        now,
-                        active=False,
+                        resource, "resolved", value, now, active=False
                     )
                 )
 
             return events
 
-        # Update active state regardless of notification cooldown.
+        # Update state independently of notification cooldown.
         self.active_alerts[resource] = Alert(
             resource=resource,
             severity=severity,
@@ -133,17 +125,12 @@ class AlertEngine:
             timestamp=now,
         )
 
-        if self._notification_allowed(resource, severity, now):
-            self._record_notification(resource, severity, now)
+        key = (resource, severity)
+        last = self._last_notification.get(key)
 
-            events.append(
-                self._emit(
-                    resource,
-                    severity,
-                    value,
-                    now,
-                )
-            )
+        if last is None or now - last >= self.COOLDOWN_SECONDS:
+            self._last_notification[key] = now
+            events.append(self._emit(resource, severity, value, now))
 
         return events
 
@@ -152,15 +139,17 @@ class AlertEngine:
         readings: dict[str, float],
         now: Optional[float] = None,
     ) -> list[Alert]:
-        """Evaluate readings and return newly generated alert events."""
+        """Evaluate resource readings and return generated events."""
 
         if now is None:
             now = time.monotonic()
 
-        generated = []
+        generated: list[Alert] = []
 
         for resource, raw_value in readings.items():
-            if resource not in self.thresholds:
+            limits = self._limits_for(resource)
+
+            if limits is None:
                 continue
 
             try:
@@ -168,16 +157,13 @@ class AlertEngine:
             except (TypeError, ValueError):
                 continue
 
-            if not float("-inf") < value < float("inf"):
+            if not math.isfinite(value):
                 continue
 
             value = max(0.0, min(100.0, value))
 
-            limits = self.thresholds[resource]
-
             warning_limit = limits["warning"]
             critical_limit = limits["critical"]
-
             warning_clear = (
                 warning_limit - self.HYSTERESIS_PERCENT
             )
@@ -191,19 +177,13 @@ class AlertEngine:
             critical_count = self._critical_counts.get(resource, 0)
             downgrade_count = self._downgrade_counts.get(resource, 0)
 
-            # Existing critical alert.
             if current and current.severity == "critical":
-
                 if value <= warning_clear:
                     generated.extend(
                         self._transition(
-                            resource,
-                            "resolved",
-                            value,
-                            now,
+                            resource, "resolved", value, now
                         )
                     )
-
                     self._warning_counts[resource] = 0
                     self._critical_counts[resource] = 0
                     self._downgrade_counts[resource] = 0
@@ -215,22 +195,16 @@ class AlertEngine:
                     if downgrade_count >= self.CONFIRMATION_SAMPLES:
                         generated.extend(
                             self._transition(
-                                resource,
-                                "warning",
-                                value,
-                                now,
+                                resource, "warning", value, now
                             )
                         )
                         self._downgrade_counts[resource] = 0
-
                 else:
                     self._downgrade_counts[resource] = 0
 
                 continue
 
-            # Existing warning alert.
             if current and current.severity == "warning":
-
                 if value >= critical_limit:
                     critical_count += 1
                     self._critical_counts[resource] = critical_count
@@ -238,24 +212,17 @@ class AlertEngine:
                     if critical_count >= self.CONFIRMATION_SAMPLES:
                         generated.extend(
                             self._transition(
-                                resource,
-                                "critical",
-                                value,
-                                now,
+                                resource, "critical", value, now
                             )
                         )
                         self._critical_counts[resource] = 0
-
                 else:
                     self._critical_counts[resource] = 0
 
                 if value <= warning_clear:
                     generated.extend(
                         self._transition(
-                            resource,
-                            "resolved",
-                            value,
-                            now,
+                            resource, "resolved", value, now
                         )
                     )
                     self._warning_counts[resource] = 0
@@ -263,15 +230,12 @@ class AlertEngine:
 
                 continue
 
-            # No active alert.
             if value >= critical_limit:
                 critical_count += 1
                 warning_count = 0
-
             elif value >= warning_limit:
                 warning_count += 1
                 critical_count = 0
-
             else:
                 warning_count = 0
                 critical_count = 0
@@ -282,10 +246,7 @@ class AlertEngine:
             if critical_count >= self.CONFIRMATION_SAMPLES:
                 generated.extend(
                     self._transition(
-                        resource,
-                        "critical",
-                        value,
-                        now,
+                        resource, "critical", value, now
                     )
                 )
                 self._critical_counts[resource] = 0
@@ -293,10 +254,7 @@ class AlertEngine:
             elif warning_count >= self.CONFIRMATION_SAMPLES:
                 generated.extend(
                     self._transition(
-                        resource,
-                        "warning",
-                        value,
-                        now,
+                        resource, "warning", value, now
                     )
                 )
                 self._warning_counts[resource] = 0
