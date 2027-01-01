@@ -6,13 +6,14 @@ from typing import Any
 import psutil
 
 from rich.text import Text as RichText
-
+from app.screens.alert_history import AlertHistoryScreen
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import DataTable, Input, Static
-
+from app.screens.analytics import AnalyticsScreen
 from app.core.metrics import MetricsCollector
+from app.core.monitoring import MonitoringService
 from app.widgets.graphs import CpuGraph, NetGraph
 
 
@@ -177,10 +178,31 @@ class DashboardScreen(Screen):
         super().__init__()
 
         self.collector = MetricsCollector(tick_interval=1.0)
+        self.monitoring = MonitoringService()
 
         self.process_data: list[dict[str, Any]] = []
         self.sort_mode = "cpu"
         self._refreshing = False
+        self._recovery_message = ""
+        self._recovery_until = 0.0
+
+    def _get_alert_status(self, active_alerts: list, recovered: list[str] | None = None) -> str:
+        if recovered:
+            self._recovery_message = (
+                "RECOVERED: " + ", ".join(recovered)
+            )
+            self._recovery_until = time.monotonic() + 5.0
+
+        if any(alert.severity == "critical" for alert in active_alerts):
+            return f"CRITICAL: {len(active_alerts)} active"
+
+        if any(alert.severity == "warning" for alert in active_alerts):
+            return f"WARNING: {len(active_alerts)} active"
+
+        if time.monotonic() < self._recovery_until:
+            return self._recovery_message
+
+        return "NORMAL"
 
     @staticmethod
     def format_bytes(value: int) -> str:
@@ -307,7 +329,7 @@ class DashboardScreen(Screen):
                     yield DataTable(id="process-table")
 
         yield Static(
-            "/ SEARCH   C CPU SORT   M MEM SORT   R REFRESH   Q QUIT",
+            "/ SEARCH   C CPU SORT   M MEM SORT   H HISTORY   A ANALYTICS   R REFRESH   Q QUIT",
             id="footer",
         )
 
@@ -349,15 +371,27 @@ class DashboardScreen(Screen):
 
         try:
             data = await self.collector.sample()
+            monitoring_result = self.monitoring.process_snapshot(data)
 
-            uptime = max(0, time.time() - psutil.boot_time())
             hostname = socket.gethostname()
+            uptime = max(0, time.time() - psutil.boot_time())
+
+            active_alerts = monitoring_result.active_alerts
+
+            recovered = [
+                event.resource.upper()
+                for event in monitoring_result.new_events
+                if event.severity == "resolved"
+            ]
+
+            alert_status = self._get_alert_status(active_alerts, recovered)
 
             # SYSTEM INFORMATION
             self.query_one("#system-info", Static).update(
                 f"{hostname}  |  "
                 f"{len(data.cpu_per_core)} CORES  |  "
-                f"UPTIME {uptime / 3600:.1f} H"
+                f"UPTIME {uptime / 3600:.1f} H  |  "
+                f"ALERTS: {alert_status}"
             )
 
             # CPU GRAPH
@@ -572,6 +606,16 @@ class DashboardScreen(Screen):
         elif event.key == "m":
             self.sort_mode = "memory"
             self.update_process_table()
+
+        elif event.key == "h":
+            self.app.push_screen(
+                AlertHistoryScreen(self.monitoring)
+            )
+
+        elif event.key == "a":
+            self.app.push_screen(
+                AnalyticsScreen(self.collector)
+            )
 
         elif event.key == "slash":
             search.focus()
