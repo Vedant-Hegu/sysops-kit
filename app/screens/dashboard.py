@@ -6,12 +6,12 @@ from typing import Any
 import psutil
 
 from rich.text import Text as RichText
-
+from app.screens.alert_history import AlertHistoryScreen
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import DataTable, Input, Static
-
+from app.screens.analytics import AnalyticsScreen
 from app.core.metrics import MetricsCollector
 from app.core.monitoring import MonitoringService
 from app.widgets.graphs import CpuGraph, NetGraph
@@ -329,7 +329,7 @@ class DashboardScreen(Screen):
                     yield DataTable(id="process-table")
 
         yield Static(
-            "/ SEARCH   C CPU SORT   M MEM SORT   R REFRESH   Q QUIT",
+            "/ SEARCH   C CPU SORT   M MEM SORT   H HISTORY   A ANALYTICS   R REFRESH   Q QUIT",
             id="footer",
         )
 
@@ -606,6 +606,16 @@ class DashboardScreen(Screen):
         elif event.key == "m":
             self.sort_mode = "memory"
             self.update_process_table()
+
+        elif event.key == "h":
+            self.app.push_screen(
+                AlertHistoryScreen(self.monitoring)
+            )
+
+        elif event.key == "a":
+            self.app.push_screen(
+                AnalyticsScreen(self.collector)
+            )
 
         elif event.key == "slash":
             search.focus()

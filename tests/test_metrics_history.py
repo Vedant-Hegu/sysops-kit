@@ -1,7 +1,7 @@
 
 import unittest
 from unittest.mock import patch, Mock
-
+from collections import deque
 from app.core.metrics import MetricsCollector
 
 
@@ -48,6 +48,59 @@ class TestMetricsHistory(unittest.TestCase):
         self.assertEqual(result["minimum"], 20.0)
         self.assertEqual(result["maximum"], 80.0)
         self.assertEqual(result["samples"], 4)
+
+
+    def test_resource_analytics_includes_cpu(self):
+        self.collector.cpu_history = deque(
+            [10.0, 30.0, 50.0],
+            maxlen=3
+        )
+
+        result = self.collector.get_resource_analytics()
+
+        self.assertEqual(result["cpu"]["average"], 30.0)
+        self.assertEqual(result["cpu"]["minimum"], 10.0)
+        self.assertEqual(result["cpu"]["maximum"], 50.0)
+        self.assertEqual(result["cpu"]["samples"], 3)
+
+    def test_resource_analytics_includes_disk_statistics(self):
+        disks = [{
+            "mountpoint": "/",
+            "device": "/dev/sda1",
+            "total": 1000,
+            "used": 400,
+            "percent": 20.0,
+        }, {
+            "mountpoint": "/",
+            "device": "/dev/sda1",
+            "total": 1000,
+            "used": 500,
+            "percent": 40.0,
+        }, {
+            "mountpoint": "/",
+            "device": "/dev/sda1",
+            "total": 1000,
+            "used": 600,
+            "percent": 60.0,
+        }]
+
+        self.collector._record_resource_history(
+            0.0, 0.0, disks[:1]
+        )
+        self.collector._record_resource_history(
+            0.0, 0.0, disks[1:2]
+        )
+        self.collector._record_resource_history(
+            0.0, 0.0, disks[2:]
+        )
+
+        result = self.collector.get_resource_analytics()
+
+        self.assertIn("/", result["disks"])
+        self.assertEqual(result["disks"]["/"]["average"], 40.0)
+        self.assertEqual(result["disks"]["/"]["minimum"], 20.0)
+        self.assertEqual(result["disks"]["/"]["maximum"], 60.0)
+
 
     def test_empty_history(self):
         result = self.collector.summarize_history([])

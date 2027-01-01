@@ -88,7 +88,7 @@ class AlertEngine:
             severity=severity,
             value=value,
             message=message,
-            timestamp=now,
+            timestamp=time.time(),
             active=active,
         )
         self.alert_history.append(alert)

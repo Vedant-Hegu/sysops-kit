@@ -278,9 +278,10 @@ class MetricsCollector:
         }
 
     def get_resource_analytics(self) -> dict:
-        """Return statistics for RAM, swap and each disk."""
+        """Return statistics for CPU, RAM, swap and each disk."""
 
         return {
+            "cpu": self.summarize_history(self.cpu_history),
             "memory": self.summarize_history(self.mem_history),
             "swap": self.summarize_history(self.swap_history),
             "disks": {
